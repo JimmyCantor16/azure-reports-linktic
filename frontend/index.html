@@ -23,6 +23,10 @@
     .b { max-width: 90%; padding: .7rem .9rem; border-radius: 14px; font-size: .9rem; line-height: 1.5; white-space: pre-wrap; }
     .b.ia { background: oklch(96% 0.01 264); border-top-left-radius: 4px; }
     .b.yo { background: var(--acento); color: #fff; align-self: flex-end; border-top-right-radius: 4px; }
+    .chips { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0 1.2rem .2rem; }
+    .chip { background: oklch(96% 0.01 264); border: 1px solid var(--linea); border-radius: 999px;
+      padding: .35rem .75rem; font-size: .8rem; font-weight: 600; color: var(--suave); cursor: pointer; }
+    .chip:hover { border-color: var(--acento); color: var(--acento); }
     .barra { padding: .9rem 1.2rem; border-block-start: 1px solid var(--linea); display: flex; flex-direction: column; gap: .6rem; }
     .fila { display: flex; gap: .5rem; }
     input { flex: 1; border: 1.5px solid var(--linea); border-radius: 12px; padding: .7rem .9rem; font: inherit; outline: 0; }
@@ -44,6 +48,12 @@
     <div class="estado ejemplo" id="estado">Comprobando conexión…</div>
     <div class="msgs" id="msgs">
       <div class="b ia">👋 Soy tu asistente de reportería de Azure. Dime qué quieres ver (ej: "un resumen de mis recursos y costos") y armo el tablero a la derecha. Si conectas tu Azure, uso tus datos reales; si no, te muestro un ejemplo.</div>
+    </div>
+    <div class="chips" id="chips">
+      <span class="chip" data-q="costos del mes por servicio">💳 Costos</span>
+      <span class="chip" data-q="inventario de recursos por tipo">🧩 Recursos</span>
+      <span class="chip" data-q="estado y alertas de mis recursos">🚦 Estado</span>
+      <span class="chip" data-q="resumen general de mis proyectos de Azure">📊 Resumen</span>
     </div>
     <div class="barra">
       <div class="fila">
@@ -71,27 +81,41 @@
       } catch { $('#estado').textContent = '⚠ App local no responde'; }
     }
 
-    async function armar() {
-      const t = $('#txt').value.trim();
+    async function armar(peticion) {
+      const t = (peticion !== undefined) ? peticion : $('#txt').value.trim();
       if (t) { msg(t, 'yo'); $('#txt').value = ''; }
       $('#enviar').disabled = true; msg('Armando tu tablero…', 'ia');
       try {
-        const r = await (await fetch('/api/report', { method: 'POST' })).json();
+        const r = await (await fetch('/api/report', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ peticion: t || '' }),
+        })).json();
         $('#preview').src = '/preview/?t=' + Date.now();
-        msg(r.fuente === 'azure' ? ('✅ Listo con tus datos reales de «' + (r.suscripcion || 'Azure') + '».') :
-          '✅ Listo (datos de ejemplo). Conecta tu Azure para verlo con tus datos reales.', 'ia');
+        msg(r.fuente === 'azure'
+          ? ('✅ «' + (r.titulo || 'Reporte') + '» con tus datos reales de «' + (r.suscripcion || 'Azure') + '».')
+          : ('✅ «' + (r.titulo || 'Reporte') + '» (datos de ejemplo). Conecta tu Azure para los reales.'), 'ia');
       } catch { msg('No pude armarlo. ¿La app local está encendida?', 'ia'); }
       $('#enviar').disabled = false;
     }
 
-    $('#enviar').onclick = armar;
+    $('#enviar').onclick = () => armar();
     $('#txt').addEventListener('keydown', (e) => { if (e.key === 'Enter') armar(); });
-    $('#compartir').onclick = () => { window.open('/preview/', '_blank'); msg('Abrí el tablero en otra pestaña — desde ahí puedes imprimir a PDF o pasar el link.', 'ia'); };
+    $('#chips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (c) armar(c.dataset.q); });
+    $('#compartir').onclick = async () => {
+      msg('Generando el reporte para compartir…', 'ia');
+      try {
+        const r = await (await fetch('/api/compartir', { method: 'POST' })).json();
+        if (r.url) window.open(r.url, '_blank');
+        msg(r.mensaje, 'ia');
+      } catch { msg('No pude generar el archivo para compartir.', 'ia'); }
+    };
     $('#publicar').onclick = async () => {
+      msg('Publicando en Azure…', 'ia');
       const r = await (await fetch('/api/publicar', { method: 'POST' })).json();
       msg(r.mensaje, 'ia');
+      if (r.link) window.open(r.link, '_blank');
     };
-    estado(); armar();
+    estado(); armar('');
   </script>
 </body>
 </html>

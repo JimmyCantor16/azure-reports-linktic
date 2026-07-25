@@ -51,31 +51,78 @@ def status():
             "modo": "real" if est.get("suscripcion") else "ejemplo"}
 
 
+def _datos_actuales() -> dict:
+    """Lee el reporte que hay ahora mismo en el preview."""
+    txt = (PREVIEW / "datos.js").read_text(encoding="utf-8")
+    return json.loads(txt[txt.index("{"): txt.rindex("}") + 1])
+
+
+def _html_autocontenido() -> str:
+    """Un solo .html con TODO inline (CSS+JS+datos+logo): se comparte/abre en cualquier lado."""
+    html = (PREVIEW / "index.html").read_text(encoding="utf-8")
+    css = (PREVIEW / "estilos.css").read_text(encoding="utf-8")
+    appjs = (PREVIEW / "app.js").read_text(encoding="utf-8")
+    datosjs = (PREVIEW / "datos.js").read_text(encoding="utf-8")
+    logo = (PREVIEW / "logo.svg").read_text(encoding="utf-8")
+    import base64
+    logo_uri = "data:image/svg+xml;base64," + base64.b64encode(logo.encode()).decode()
+    html = html.replace('<link rel="stylesheet" href="estilos.css" />', f"<style>{css}</style>")
+    html = html.replace('<script src="datos.js"></script>', f"<script>{datosjs}</script>")
+    html = html.replace('<script src="app.js"></script>', f"<script>{appjs}</script>")
+    html = html.replace('src="logo.svg"', f'src="{logo_uri}"')
+    return html
+
+
 @app.post("/api/report")
-def report():
-    """Arma el reporte (real o ejemplo) y lo inyecta en el preview."""
-    rep = azure_arm.construir_reporte()
-    # Escribe los datos en el preview para que el iframe los muestre.
+async def report(request: Request):
+    """Arma el reporte según lo que pide el gerente (chat) y lo inyecta en el preview."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    peticion = (body or {}).get("peticion", "")
+    rep = azure_arm.construir_reporte(peticion)
     datos = {k: v for k, v in rep.items() if not k.startswith("_")}
     (PREVIEW / "datos.js").write_text(
         "window.DATOS = " + json.dumps(datos, ensure_ascii=False, indent=2) + ";\n",
         encoding="utf-8")
-    return {"ok": True, "fuente": rep.get("_fuente"),
+    return {"ok": True, "fuente": rep.get("_fuente"), "foco": rep.get("_foco"),
             "suscripcion": rep.get("_suscripcion"), "error": rep.get("_error"),
             "titulo": datos.get("titulo")}
 
 
+@app.post("/api/compartir")
+def compartir():
+    """Genera un HTML autocontenido del reporte actual (compartible sin Azure)."""
+    salida = RAIZ / "reportes"
+    salida.mkdir(exist_ok=True)
+    ruta = salida / "reporte-azure.html"
+    ruta.write_text(_html_autocontenido(), encoding="utf-8")
+    return {"ok": True, "url": "/reportes/reporte-azure.html", "archivo": str(ruta),
+            "mensaje": "Reporte generado como archivo HTML (se abrió en otra pestaña). "
+                       "Compártelo por correo, o para PDF usa Imprimir → Guardar como PDF."}
+
+
 @app.post("/api/publicar")
 def publicar():
-    """F3: desplegará el Azure Workbook. Por ahora, honesto: pendiente."""
+    """Despliega el reporte como Azure Workbook nativo (si hay suscripción con escritura)."""
     est = azure_arm.az_status()
-    if not est.get("suscripcion"):
-        return {"ok": False, "mensaje": "Necesitas una suscripción de Azure (az login con acceso) para publicar."}
-    return {"ok": False, "mensaje": "Publicar en Azure llega en la Fase 3 (Workbook nativo). El preview y compartir ya funcionan."}
+    sub = est.get("suscripcion")
+    if not sub:
+        return {"ok": False, "mensaje": "Necesitas conectar Azure (az login) con acceso a una "
+                "suscripción para publicar el Workbook. Mientras tanto, usa «Compartir» (HTML/PDF)."}
+    try:
+        link = azure_arm.desplegar_workbook(sub, _datos_actuales())
+        return {"ok": True, "link": link, "mensaje": "¡Publicado en Azure! Ábrelo aquí: " + link}
+    except Exception as exc:
+        return {"ok": False, "mensaje": "No pude publicar (¿tienes rol Contributor sobre el grupo "
+                "'rg-reportes-linktic'?). Detalle: " + str(exc)[:200]}
 
 
 # El preview (base dorada) se sirve como estático; lee su propio datos.js.
+(RAIZ / "reportes").mkdir(exist_ok=True)
 app.mount("/preview", StaticFiles(directory=str(PREVIEW), html=True), name="preview")
+app.mount("/reportes", StaticFiles(directory=str(RAIZ / "reportes"), html=True), name="reportes")
 app.mount("/frontend", StaticFiles(directory=str(FRONT), html=True), name="frontend")
 
 

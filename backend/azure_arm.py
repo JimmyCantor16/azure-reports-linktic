@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 # En Windows `az` es `az.cmd`; shutil.which respeta PATHEXT y resuelve la ruta.
 AZ = shutil.which("az") or "az"
@@ -129,12 +130,82 @@ def _reporte_ejemplo() -> dict:
     }
 
 
-def construir_reporte() -> dict:
-    """Reporte para el preview: datos REALES si hay suscripción; si no, ejemplo."""
+def interpretar(peticion: str) -> dict:
+    """Traduce lo que el gerente escribe en el chat a un 'foco' de reporte.
+    Determinista (siempre responde) — el cerebro IA local puede refinarlo luego."""
+    t = (peticion or "").lower()
+    if any(w in t for w in ("costo", "gasto", "precio", "factura", "presupuesto", "cobr")):
+        return {"foco": "costos", "titulo": "Costos de Azure",
+                "desc": "Cuánto están costando tus proyectos de Azure."}
+    if any(w in t for w in ("estado", "salud", "alerta", "riesgo", "incidente", "caíd", "critico", "crítico")):
+        return {"foco": "estado", "titulo": "Estado y alertas",
+                "desc": "Salud de tus recursos y dónde hay que poner atención."}
+    if any(w in t for w in ("grupo", "proyecto", "equipo", "área", "area")):
+        return {"foco": "grupos", "titulo": "Por proyecto",
+                "desc": "Tus recursos y costos organizados por proyecto/grupo."}
+    if any(w in t for w in ("recurso", "servicio", "máquina", "maquina", "vm", "infra", "inventario")):
+        return {"foco": "recursos", "titulo": "Recursos de Azure",
+                "desc": "Inventario de tus recursos de Azure y su tipo."}
+    return {"foco": "resumen", "titulo": "Resumen de Azure",
+            "desc": "Estado y costos de tus proyectos de Azure, de un vistazo."}
+
+
+def _aplicar_foco(rep: dict, vista: dict, real: bool) -> dict:
+    """Ajusta el reporte según lo que pidió el gerente (título + énfasis)."""
+    rep["titulo"] = vista["titulo"]
+    sufijo = "" if real else " (datos de ejemplo — conecta tu suscripción para los reales)"
+    rep["descripcion"] = vista["desc"] + sufijo
+    foco = vista["foco"]
+    # Reordena los KPIs para poner primero lo que el gerente pidió.
+    orden = {"costos": 2, "recursos": 0, "estado": 3, "grupos": 1}.get(foco)
+    if orden is not None and orden < len(rep.get("kpis", [])):
+        k = rep["kpis"].pop(orden); rep["kpis"].insert(0, k)
+    return rep
+
+
+def _workbook_serialized(rep: dict) -> str:
+    """Arma el contenido de un Azure Workbook (markdown con KPIs + tabla)."""
+    md = f"# {rep.get('titulo','Reporte de Azure')}\n\n{rep.get('descripcion','')}\n\n## Indicadores\n"
+    for k in rep.get("kpis", []):
+        md += f"- **{k.get('etiqueta')}:** {k.get('valor')}  ({k.get('delta','')})\n"
+    t = rep.get("tabla") or {}
+    cols = t.get("columnas") or []
+    if cols:
+        md += f"\n## {t.get('titulo','Detalle')}\n\n| " + " | ".join(cols) + " |\n"
+        md += "|" + "|".join(["---"] * len(cols)) + "|\n"
+        for fila in t.get("filas", []):
+            cel = [(c.get("texto") if isinstance(c, dict) else str(c)) for c in fila]
+            md += "| " + " | ".join(cel) + " |\n"
+    md += "\n_Generado por Azure Reports LinkTic._\n"
+    return json.dumps({"version": "Notebook/1.0", "items": [{"type": 1, "content": {"json": md}}]})
+
+
+def desplegar_workbook(sub: str, rep: dict, rg: str = "rg-reportes-linktic",
+                       location: str = "eastus") -> str:
+    """Despliega el reporte como Azure Workbook nativo. Requiere Contributor
+    sobre el resource group (existente). Devuelve el link del portal."""
+    wid = str(uuid.uuid4())
+    url = (f"{ARM}/subscriptions/{sub}/resourceGroups/{rg}"
+           f"/providers/microsoft.insights/workbooks/{wid}?api-version=2022-04-01")
+    body = {"location": location, "kind": "shared", "properties": {
+        "displayName": rep.get("titulo", "Reporte de Azure"),
+        "serializedData": _workbook_serialized(rep),
+        "version": "Notebook/1.0", "category": "workbook",
+        "sourceId": f"/subscriptions/{sub}"}}
+    _rest("PUT", url, body, timeout=60)
+    return (f"https://portal.azure.com/#@/resource/subscriptions/{sub}"
+            f"/resourceGroups/{rg}/providers/microsoft.insights/workbooks/{wid}/workbook")
+
+
+def construir_reporte(peticion: str = "") -> dict:
+    """Reporte para el preview: datos REALES si hay suscripción; si no, ejemplo.
+    `peticion` = lo que el gerente escribió en el chat (ajusta el foco)."""
+    vista = interpretar(peticion)
     est = az_status()
     sub = est.get("suscripcion")
     if not sub:
-        return {"_fuente": "ejemplo", **_reporte_ejemplo()}
+        rep = _aplicar_foco(_reporte_ejemplo(), vista, real=False)
+        return {"_fuente": "ejemplo", "_foco": vista["foco"], **rep}
     try:
         por_tipo = resource_graph(sub, "Resources | summarize c=count() by type | order by c desc | take 6")
         total = resource_graph(sub, "Resources | summarize c=count()")
@@ -160,7 +231,8 @@ def construir_reporte() -> dict:
             rep["tabla"]["filas"] = [
                 [r.get("name", ""), (r.get("type", "").split("/")[-1] or ""), r.get("resourceGroup", "")]
                 for r in recientes]
-        return {"_fuente": "azure", "_suscripcion": est.get("nombre"), **rep}
+        rep = _aplicar_foco(rep, vista, real=True)
+        return {"_fuente": "azure", "_suscripcion": est.get("nombre"), "_foco": vista["foco"], **rep}
     except Exception as exc:
-        rep = _reporte_ejemplo()
-        return {"_fuente": "ejemplo", "_error": str(exc)[:200], **rep}
+        rep = _aplicar_foco(_reporte_ejemplo(), vista, real=False)
+        return {"_fuente": "ejemplo", "_error": str(exc)[:200], "_foco": vista["foco"], **rep}

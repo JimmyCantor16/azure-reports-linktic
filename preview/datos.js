@@ -1,7 +1,7 @@
 window.DATOS = {
   "nombre": "Azure Reports LinkTic",
   "titulo": "Resumen de Azure",
-  "descripcion": "Estado y costos de tus proyectos de Azure (datos de ejemplo — conecta tu suscripción para ver los reales).",
+  "descripcion": "Estado y costos de tus proyectos de Azure, de un vistazo. (datos de ejemplo — conecta tu suscripción para los reales)",
   "tema": "vidrio",
   "secciones": [
     "Resumen",
