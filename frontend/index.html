@@ -94,6 +94,7 @@
         msg(r.fuente === 'azure'
           ? ('✅ «' + (r.titulo || 'Reporte') + '» con tus datos reales de «' + (r.suscripcion || 'Azure') + '».')
           : ('✅ «' + (r.titulo || 'Reporte') + '» (datos de ejemplo). Conecta tu Azure para los reales.'), 'ia');
+        if (r.error) msg('ℹ️ Intenté leer Azure real pero: ' + r.error, 'ia');
       } catch { msg('No pude armarlo. ¿La app local está encendida?', 'ia'); }
       $('#enviar').disabled = false;
     }
