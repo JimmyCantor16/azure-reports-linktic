@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es" data-theme="claro">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Azure Reports LinkTic</title>
+  <style>
+    :root { --acento: oklch(55% 0.2 264); --fondo: oklch(97% 0.01 260); --panel: #fff;
+      --tinta: oklch(24% 0.03 264); --suave: oklch(52% 0.02 264); --linea: oklch(92% 0.008 264); }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Inter', system-ui, 'Segoe UI', sans-serif; color: var(--tinta);
+      background: var(--fondo); display: flex; block-size: 100vh; overflow: hidden; }
+    .chat { flex: 0 0 400px; display: flex; flex-direction: column; background: var(--panel);
+      border-inline-end: 1px solid var(--linea); }
+    .cab { padding: 1.1rem 1.2rem; border-block-end: 1px solid var(--linea); display: flex; align-items: center; gap: .7rem; }
+    .cab img { inline-size: 30px; }
+    .cab b { font-size: 1.02rem; }
+    .estado { margin: .8rem 1.2rem; padding: .6rem .8rem; border-radius: 10px; font-size: .82rem; font-weight: 600;
+      display: flex; align-items: center; gap: .5rem; }
+    .estado.real { background: oklch(64% 0.16 150 / .14); color: oklch(45% 0.16 150); }
+    .estado.ejemplo { background: oklch(72% 0.16 75 / .16); color: oklch(50% 0.16 75); }
+    .msgs { flex: 1; overflow-y: auto; padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: .7rem; }
+    .b { max-width: 90%; padding: .7rem .9rem; border-radius: 14px; font-size: .9rem; line-height: 1.5; white-space: pre-wrap; }
+    .b.ia { background: oklch(96% 0.01 264); border-top-left-radius: 4px; }
+    .b.yo { background: var(--acento); color: #fff; align-self: flex-end; border-top-right-radius: 4px; }
+    .barra { padding: .9rem 1.2rem; border-block-start: 1px solid var(--linea); display: flex; flex-direction: column; gap: .6rem; }
+    .fila { display: flex; gap: .5rem; }
+    input { flex: 1; border: 1.5px solid var(--linea); border-radius: 12px; padding: .7rem .9rem; font: inherit; outline: 0; }
+    input:focus { border-color: var(--acento); }
+    button { border: 0; border-radius: 12px; padding: .7rem 1rem; font: inherit; font-weight: 700; cursor: pointer;
+      background: var(--acento); color: #fff; transition: filter .15s, transform .1s; }
+    button:hover { filter: brightness(1.05); } button:active { transform: scale(.98); }
+    button.sec { background: var(--panel); color: var(--tinta); border: 1.5px solid var(--linea); }
+    button:disabled { opacity: .5; cursor: default; }
+    .acciones { display: flex; gap: .5rem; }
+    .acciones button { flex: 1; font-size: .85rem; }
+    .vista { flex: 1; position: relative; }
+    iframe { inline-size: 100%; block-size: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <aside class="chat">
+    <div class="cab"><img src="/preview/logo.svg" alt="" /><b>Azure Reports LinkTic</b></div>
+    <div class="estado ejemplo" id="estado">Comprobando conexión…</div>
+    <div class="msgs" id="msgs">
+      <div class="b ia">👋 Soy tu asistente de reportería de Azure. Dime qué quieres ver (ej: "un resumen de mis recursos y costos") y armo el tablero a la derecha. Si conectas tu Azure, uso tus datos reales; si no, te muestro un ejemplo.</div>
+    </div>
+    <div class="barra">
+      <div class="fila">
+        <input id="txt" placeholder="Ej: resumen de recursos y costos…" />
+        <button id="enviar">Armar</button>
+      </div>
+      <div class="acciones">
+        <button class="sec" id="compartir">🔗 Compartir</button>
+        <button class="sec" id="publicar">☁️ Publicar en Azure</button>
+      </div>
+    </div>
+  </aside>
+  <main class="vista"><iframe id="preview" src="/preview/"></iframe></main>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const msg = (t, quien) => { const d = document.createElement('div'); d.className = 'b ' + quien; d.textContent = t; $('#msgs').appendChild(d); $('#msgs').scrollTop = 1e9; };
+
+    async function estado() {
+      try {
+        const r = await (await fetch('/api/status')).json();
+        const e = $('#estado');
+        if (r.modo === 'real') { e.className = 'estado real'; e.textContent = '🟢 Azure conectado — ' + (r.azure.nombre || 'suscripción'); }
+        else { e.className = 'estado ejemplo'; e.textContent = '🟡 Modo ejemplo — conecta Azure (az login) para datos reales'; }
+      } catch { $('#estado').textContent = '⚠ App local no responde'; }
+    }
+
+    async function armar() {
+      const t = $('#txt').value.trim();
+      if (t) { msg(t, 'yo'); $('#txt').value = ''; }
+      $('#enviar').disabled = true; msg('Armando tu tablero…', 'ia');
+      try {
+        const r = await (await fetch('/api/report', { method: 'POST' })).json();
+        $('#preview').src = '/preview/?t=' + Date.now();
+        msg(r.fuente === 'azure' ? ('✅ Listo con tus datos reales de «' + (r.suscripcion || 'Azure') + '».') :
+          '✅ Listo (datos de ejemplo). Conecta tu Azure para verlo con tus datos reales.', 'ia');
+      } catch { msg('No pude armarlo. ¿La app local está encendida?', 'ia'); }
+      $('#enviar').disabled = false;
+    }
+
+    $('#enviar').onclick = armar;
+    $('#txt').addEventListener('keydown', (e) => { if (e.key === 'Enter') armar(); });
+    $('#compartir').onclick = () => { window.open('/preview/', '_blank'); msg('Abrí el tablero en otra pestaña — desde ahí puedes imprimir a PDF o pasar el link.', 'ia'); };
+    $('#publicar').onclick = async () => {
+      const r = await (await fetch('/api/publicar', { method: 'POST' })).json();
+      msg(r.mensaje, 'ia');
+    };
+    estado(); armar();
+  </script>
+</body>
+</html>
