@@ -8,23 +8,109 @@ se cae con gracia a datos de EJEMPLO (el producto es demostrable igual).
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path
 
 # En Windows `az` es `az.cmd`; shutil.which respeta PATHEXT y resuelve la ruta.
 AZ = shutil.which("az") or "az"
 ARM = "https://management.azure.com"
 
+# === Carpeta de secretos INDEPENDIENTE de los fuentes del sistema ===
+# Vive en el perfil del usuario (LOCALAPPDATA / ~/.config), NUNCA dentro del
+# código del proyecto: así la clave jamás se sube al repo ni se comparte.
+def _dir_secretos() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home()))
+        d = base / "AzureReportsLinkTic" / "secretos"
+    else:
+        d = Path.home() / ".config" / "azure-reports-linktic" / "secretos"
+    d.mkdir(parents=True, exist_ok=True)
+    leeme = d / "LEEME.txt"
+    if not leeme.exists():
+        leeme.write_text(
+            "Deja aquí tu clave de Azure (credencial de SOLO LECTURA) en un archivo\n"
+            "llamado azure.txt, una por línea:\n\n"
+            "AZURE_TENANT_ID=...\nAZURE_CLIENT_ID=...\nAZURE_CLIENT_SECRET=...\n"
+            "AZURE_SUBSCRIPTION_ID=...\n\n"
+            "NUNCA la escribas en el chat. Esta carpeta está fuera del código del\n"
+            "sistema y no se comparte con nadie.\n", encoding="utf-8")
+    return d
+
+
+_NOMBRE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def leer_credenciales() -> dict:
+    """Lee azure.txt de la carpeta de secretos -> {AZURE_*: valor}. Vacío si no hay."""
+    d = _dir_secretos()
+    creds: dict[str, str] = {}
+    for archivo in d.glob("*.txt"):
+        if archivo.name.lower() == "leeme.txt":
+            continue
+        for linea in archivo.read_text(encoding="utf-8", errors="ignore").splitlines():
+            linea = linea.strip()
+            if not linea or linea.startswith("#") or "=" not in linea:
+                continue
+            nombre, _, valor = linea.partition("=")
+            nombre, valor = nombre.strip(), valor.strip()
+            if _NOMBRE.match(nombre) and valor:
+                creds[nombre] = valor
+    return creds
+
+
+def secretos_info() -> dict:
+    """Ruta de la carpeta + NOMBRES de las claves presentes (nunca los valores)."""
+    d = _dir_secretos()
+    creds = leer_credenciales()
+    return {"carpeta": str(d), "nombres": sorted(creds.keys()),
+            "completa": all(k in creds for k in
+                            ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_SUBSCRIPTION_ID"))}
+
+
 _token = {"val": None, "exp": 0.0}
+_token_sp = {"val": None, "exp": 0.0}
 _lock = threading.Lock()
 
 
+def _obtener_token_sp(creds: dict) -> str:
+    """Token ARM por client-credentials (service principal), sin `az`."""
+    now = time.time()
+    if _token_sp["val"] and now < _token_sp["exp"]:
+        return _token_sp["val"]
+    with _lock:
+        if _token_sp["val"] and time.time() < _token_sp["exp"]:
+            return _token_sp["val"]
+        url = f"https://login.microsoftonline.com/{creds['AZURE_TENANT_ID']}/oauth2/v2.0/token"
+        body = urllib.parse.urlencode({
+            "grant_type": "client_credentials",
+            "client_id": creds["AZURE_CLIENT_ID"],
+            "client_secret": creds["AZURE_CLIENT_SECRET"],
+            "scope": ARM + "/.default",
+        }).encode()
+        req = urllib.request.Request(url, data=body, headers={
+            "Content-Type": "application/x-www-form-urlencoded"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        _token_sp["val"] = data["access_token"]
+        _token_sp["exp"] = now + int(data.get("expires_in", 3000)) - 120
+        return _token_sp["val"]
+
+
 def _get_token() -> str:
+    # Prioridad: la CLAVE de la carpeta de secretos (service principal); si no
+    # hay, la sesión interactiva de `az login`.
+    creds = leer_credenciales()
+    if creds.get("AZURE_CLIENT_SECRET") and creds.get("AZURE_TENANT_ID"):
+        return _obtener_token_sp(creds)
     now = time.time()
     if _token["val"] and now < _token["exp"]:
         return _token["val"]
@@ -57,7 +143,19 @@ def _rest(method: str, url: str, body: dict | None = None, timeout: int = 40) ->
 
 
 def az_status() -> dict:
-    """¿Hay sesión de az y una suscripción usable? Nunca lanza."""
+    """¿Hay conexión a Azure y una suscripción usable? Nunca lanza.
+    Primero la CLAVE de la carpeta de secretos (service principal); si no, `az`."""
+    info = secretos_info()
+    if info["completa"]:
+        creds = leer_credenciales()
+        try:
+            _obtener_token_sp(creds)  # valida la clave pidiendo un token
+            return {"logueado": True, "suscripcion": creds["AZURE_SUBSCRIPTION_ID"],
+                    "nombre": "Conectado con tu clave (solo lectura)",
+                    "usuario": creds.get("AZURE_CLIENT_ID"), "via": "clave"}
+        except Exception as exc:
+            return {"logueado": False, "suscripcion": None, "nombre": None,
+                    "error": "La clave no fue aceptada por Azure: " + str(exc)[:150]}
     try:
         r = subprocess.run([AZ, "account", "show", "-o", "json"],
                            capture_output=True, text=True, timeout=20)

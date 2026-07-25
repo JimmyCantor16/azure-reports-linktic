@@ -51,6 +51,17 @@ def status():
             "modo": "real" if est.get("suscripcion") else "ejemplo"}
 
 
+@app.get("/api/azure/secretos")
+def azure_secretos():
+    """Ruta SEGURA (fuera de los fuentes) donde el usuario deja su clave de Azure."""
+    info = azure_arm.secretos_info()
+    return {"ok": True, **info,
+            "instruccion": "Deja tu clave de Azure (SOLO LECTURA) en un archivo azure.txt "
+                           "dentro de esta carpeta, una por línea (AZURE_TENANT_ID=..., "
+                           "AZURE_CLIENT_ID=..., AZURE_CLIENT_SECRET=..., AZURE_SUBSCRIPTION_ID=...). "
+                           "Nunca la escribas en el chat."}
+
+
 def _datos_actuales() -> dict:
     """Lee el reporte que hay ahora mismo en el preview."""
     txt = (PREVIEW / "datos.js").read_text(encoding="utf-8")

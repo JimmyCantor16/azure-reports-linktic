@@ -76,9 +76,35 @@
       try {
         const r = await (await fetch('/api/status')).json();
         const e = $('#estado');
-        if (r.modo === 'real') { e.className = 'estado real'; e.textContent = '🟢 Azure conectado — ' + (r.azure.nombre || 'suscripción'); }
-        else { e.className = 'estado ejemplo'; e.textContent = '🟡 Modo ejemplo — conecta Azure (az login) para datos reales'; }
+        if (r.modo === 'real') {
+          e.className = 'estado real';
+          e.innerHTML = '🟢 Azure conectado — ' + (r.azure.nombre || 'suscripción');
+        } else {
+          e.className = 'estado ejemplo';
+          e.innerHTML = '🟡 Modo ejemplo &nbsp; <b style="cursor:pointer;text-decoration:underline" id="conectar">🔐 Conectar Azure</b>';
+          const btn = document.getElementById('conectar');
+          if (btn) btn.onclick = conectar;
+        }
+        if (r.azure && r.azure.error) msg('ℹ️ ' + r.azure.error, 'ia');
       } catch { $('#estado').textContent = '⚠ App local no responde'; }
+    }
+
+    async function conectar() {
+      const r = await (await fetch('/api/azure/secretos')).json();
+      msg('Para conectar tu Azure de forma segura, deja tu clave (credencial de SOLO LECTURA) en ESTA carpeta ' +
+          '— está FUERA del sistema, nadie más la ve:\n\n📁 ' + r.carpeta +
+          '\n\nCrea ahí un archivo «azure.txt» con:\nAZURE_TENANT_ID=…\nAZURE_CLIENT_ID=…\nAZURE_CLIENT_SECRET=…\nAZURE_SUBSCRIPTION_ID=…' +
+          '\n\n⚠️ Nunca la escribas aquí en el chat. Cuando la dejes, pulsa «Comprobar conexión».', 'ia');
+      if (r.nombres && r.nombres.length) msg('Claves detectadas: ' + r.nombres.join(', '), 'ia');
+      const d = document.createElement('button'); d.textContent = '🔄 Comprobar conexión';
+      d.style.cssText = 'margin:.2rem 1.2rem;align-self:flex-start'; d.onclick = async () => {
+        await estado();
+        const s = await (await fetch('/api/status')).json();
+        msg(s.modo === 'real' ? '🟢 ¡Conectado! Ahora usaré tus datos reales de Azure.' :
+          'Aún no detecto la clave completa. Revisa el archivo azure.txt en la carpeta.', 'ia');
+        if (s.modo === 'real') armar('resumen de mis recursos y costos');
+      };
+      $('#msgs').appendChild(d); $('#msgs').scrollTop = 1e9;
     }
 
     async function armar(peticion) {
