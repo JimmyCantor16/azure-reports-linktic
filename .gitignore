@@ -2,3 +2,9 @@
 __pycache__/
 *.pyc
 reporte.db
+
+# Defensivo: nunca subir secretos ni claves
+secretos/
+azure.txt
+.env
+*.key
