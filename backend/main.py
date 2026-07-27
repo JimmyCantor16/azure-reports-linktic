@@ -7,6 +7,7 @@ Ningún secreto sale de tu máquina.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -20,17 +21,23 @@ RAIZ = Path(__file__).resolve().parent.parent
 FRONT = RAIZ / "frontend"
 PREVIEW = RAIZ / "preview"
 
+# En un despliegue (Render pone la variable RENDER) SÍ se permite acceso remoto,
+# porque en el servidor NO hay secretos ni sesión de `az`: corre en modo EJEMPLO.
+# En tu máquina sigue siendo LOCAL-ONLY por defecto (filosofía Ripor).
+PERMITIR_REMOTO = bool(os.environ.get("RENDER") or os.environ.get("PERMITIR_REMOTO"))
+
 app = FastAPI(title="Azure Reports LinkTic")
-# Solo orígenes locales (defensa básica).
+# CORS: local por defecto; en despliegue, mismo-origen (no hace falta abrir).
 app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:8788", "http://localhost:8788"],
                    allow_methods=["*"], allow_headers=["*"])
 
 
 @app.middleware("http")
 async def solo_local(request: Request, call_next):
-    """Filosofía Ripor: bloquear cualquier Host que no sea local (anti DNS-rebind)."""
+    """Filosofía Ripor: bloquear cualquier Host que no sea local (anti DNS-rebind).
+    Se relaja SOLO en despliegue (RENDER), donde no hay secretos y corre en ejemplo."""
     host = (request.headers.get("host") or "").split(":")[0]
-    if host not in ("127.0.0.1", "localhost", ""):
+    if not PERMITIR_REMOTO and host not in ("127.0.0.1", "localhost", ""):
         return JSONResponse({"error": "solo acceso local"}, status_code=403)
     resp = await call_next(request)
     # El preview cambia sus datos en cada reporte: sin caché para que se refresque.

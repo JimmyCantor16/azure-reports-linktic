@@ -1,0 +1,16 @@
+# Render Blueprint — despliega Azure Reports LinkTic como Web Service (FastAPI).
+#
+# En Render (variable RENDER=true) el app relaja su bloqueo local y corre en
+# MODO EJEMPLO (no hay `az` ni secretos en el servidor): perfecto para validar
+# el despliegue sin conexión a Azure. En tu máquina sigue siendo local-only.
+#
+# Para publicar: Render → New → Blueprint → conecta este repo → Apply.
+services:
+  - type: web
+    name: azure-reports-linktic
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT
+    autoDeploy: true
