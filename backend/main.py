@@ -51,6 +51,12 @@ def raiz():
     return FileResponse(FRONT / "index.html")
 
 
+@app.get("/auditoria")
+def auditoria():
+    """Página de auditoría del despliegue a producción (visible en vivo)."""
+    return FileResponse(FRONT / "auditoria.html")
+
+
 @app.get("/api/status")
 def status():
     est = azure_arm.az_status()

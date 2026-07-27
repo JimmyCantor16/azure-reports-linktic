@@ -1,0 +1,177 @@
+<title>Auditoría de Producción · Meta-Agente</title>
+<style>
+  :root{
+    --bg:#0d1020; --panel:#161a30; --panel2:#1d2340; --line:#2a3157;
+    --tinta:#e8eaf5; --suave:#9aa2c8; --tenue:#6c749e;
+    --brand:#7c8cf8; --brand2:#22d3ee;
+    --ok:#34d399; --okbg:#0f3324; --warn:#fbbf24; --warnbg:#3a2f0d; --crit:#fb7185; --critbg:#3a1420;
+    --mono:'Cascadia Code',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+    --sans:'Inter','Segoe UI',system-ui,sans-serif;
+  }
+  :root[data-theme="light"]{
+    --bg:#f4f6fc; --panel:#ffffff; --panel2:#f7f9ff; --line:#e2e7f5;
+    --tinta:#1a1f3d; --suave:#5a6288; --tenue:#8b93b8;
+    --okbg:#e7f9f0; --warnbg:#fdf6e3; --critbg:#fdeef0;
+  }
+  @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+    --bg:#f4f6fc; --panel:#ffffff; --panel2:#f7f9ff; --line:#e2e7f5;
+    --tinta:#1a1f3d; --suave:#5a6288; --tenue:#8b93b8;
+    --okbg:#e7f9f0; --warnbg:#fdf6e3; --critbg:#fdeef0;
+  }}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tinta);font-family:var(--sans);line-height:1.5;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:1040px;margin:0 auto;padding:32px 20px 64px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;justify-content:space-between;margin-bottom:8px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,var(--brand),var(--brand2));
+    display:grid;place-items:center;font-size:22px;box-shadow:0 8px 24px -8px var(--brand)}
+  h1{font-size:1.5rem;margin:0;letter-spacing:-.02em;text-wrap:balance}
+  .sub{color:var(--suave);font-size:.82rem;margin-top:2px}
+  .live{display:inline-flex;align-items:center;gap:8px;background:var(--okbg);color:var(--ok);
+    border:1px solid color-mix(in oklab,var(--ok) 40%,transparent);padding:8px 14px;border-radius:999px;
+    font-weight:700;font-size:.8rem;letter-spacing:.03em}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 var(--ok);
+    animation:pulse 1.8s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in oklab,var(--ok) 70%,transparent)}
+    70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+  @media (prefers-reduced-motion:reduce){.dot{animation:none}}
+
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin:22px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+  .card h3{margin:0 0 2px;font-size:.95rem}
+  .card a{color:var(--brand);text-decoration:none;font-family:var(--mono);font-size:.78rem;word-break:break-all}
+  .card a:hover{text-decoration:underline}
+  .k{display:flex;justify-content:space-between;font-size:.8rem;color:var(--suave);margin-top:8px}
+  .k b{color:var(--tinta);font-family:var(--mono)}
+
+  h2{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:var(--tenue);
+    margin:34px 0 12px;font-weight:700}
+  .scn{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .row{display:grid;grid-template-columns:132px 1fr;gap:16px;padding:15px 18px;border-top:1px solid var(--line);align-items:start}
+  .row:first-child{border-top:0}
+  .row .t{font-weight:650;font-size:.92rem;display:flex;flex-direction:column;gap:7px}
+  .row p{margin:0 0 6px;color:var(--suave);font-size:.86rem}
+  .row .fix{color:var(--tinta);font-size:.82rem}
+  .row .fix b{color:var(--brand2)}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+    font-size:.68rem;font-weight:800;letter-spacing:.04em;width:fit-content}
+  .p-ok{background:var(--okbg);color:var(--ok)}
+  .p-warn{background:var(--warnbg);color:var(--warn)}
+  .p-crit{background:var(--critbg);color:var(--crit)}
+  code{font-family:var(--mono);font-size:.82em;background:var(--panel2);border:1px solid var(--line);
+    padding:1px 6px;border-radius:6px;color:var(--tinta)}
+
+  .two{display:grid;gap:14px;grid-template-columns:1fr 1fr}
+  @media(max-width:640px){.two{grid-template-columns:1fr}.row{grid-template-columns:1fr}}
+  .lst{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .lst h4{margin:0 0 10px;font-size:.9rem}
+  .lst ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+  .lst li{font-size:.86rem;color:var(--suave);display:flex;gap:9px;align-items:flex-start}
+  .lst li b{color:var(--tinta);font-weight:600}
+  .rec li::before{content:"→";color:var(--brand);font-weight:700}
+  .foot{margin-top:34px;color:var(--tenue);font-size:.76rem;text-align:center;border-top:1px solid var(--line);padding-top:18px}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">🛡️</div>
+      <div>
+        <h1>Auditoría de Producción — Meta-Agente</h1>
+        <div class="sub">Despliegue en Render · 2026-07-27 · workspace <code>Jamz</code></div>
+      </div>
+    </div>
+    <span class="live"><span class="dot"></span>SISTEMAS EN VIVO</span>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h3>🧠 Meta-Agente — Frontend</h3>
+      <a href="https://metaagente-frontend.onrender.com" target="_blank" rel="noreferrer">metaagente-frontend.onrender.com</a>
+      <div class="k"><span>Tipo</span><b>Static · React</b></div>
+      <div class="k"><span>Estado</span><b style="color:var(--ok)">LIVE · 200</b></div>
+    </div>
+    <div class="card">
+      <h3>⚙️ Meta-Agente — Backend (Agente)</h3>
+      <a href="https://metaagente-backend.onrender.com/docs" target="_blank" rel="noreferrer">metaagente-backend.onrender.com</a>
+      <div class="k"><span>Tipo</span><b>Docker · FastAPI</b></div>
+      <div class="k"><span>Agente (evaluate)</span><b style="color:var(--ok)">IA real ✓</b></div>
+    </div>
+    <div class="card">
+      <h3>☁️ Azure Reports LinkTic</h3>
+      <a href="https://azure-reports-linktic.onrender.com" target="_blank" rel="noreferrer">azure-reports-linktic.onrender.com</a>
+      <div class="k"><span>Tipo</span><b>Python · modo ejemplo</b></div>
+      <div class="k"><span>Estado</span><b style="color:var(--ok)">LIVE · 200</b></div>
+    </div>
+  </div>
+
+  <h2>Escenarios de auditoría</h2>
+  <div class="scn">
+    <div class="row">
+      <div class="t"><span class="pill p-ok">✔ SEGURO</span>Secretos</div>
+      <div><p>Las llaves (LLM, Google) se inyectan como <b>variables de entorno en Render</b>, nunca en el repo. <code>.gitignore</code> excluye <code>.env</code>, <code>*.db</code>, <code>generated/</code>. Clon limpio verificado: 0 secretos.</p><div class="fix"><b>Mitigación:</b> rotar llaves si cambia la visibilidad del repo.</div></div>
+    </div>
+    <div class="row">
+      <div class="t"><span class="pill p-crit">✖ NO CORRE</span>Generar (feature estrella)</div>
+      <div><p>El generador instala/corre <b>Node</b> y usa <b>Docker</b> para verificar y arrancar los proyectos (puertos 8100‑8300). Render (web service) no da Docker‑in‑Docker ni procesos arbitrarios.</p><div class="fix"><b>Solución:</b> infra con Docker/Node (VM o <b>runner de generación separado</b>) — el paso clave para el "Waoo".</div></div>
+    </div>
+    <div class="row">
+      <div class="t"><span class="pill p-warn">⚠ PENDIENTE</span>Login Google</div>
+      <div><p>La URL del frontend de Render <b>no está</b> en los orígenes autorizados del cliente OAuth → el login fallará. Sin login, <code>/generate</code> y <code>/explain</code> quedan bloqueados (401/402).</p><div class="fix"><b>Arreglo (2 min):</b> agregar <code>https://metaagente-frontend.onrender.com</code> a los orígenes JS en Google Cloud Console.</div></div>
+    </div>
+    <div class="row">
+      <div class="t"><span class="pill p-warn">⚠ RIESGO</span>Cuota LLM</div>
+      <div><p><code>/evaluate</code> es <b>público</b> (sin login) → visitantes anónimos podrían consumir tu cuota gratis de IA.</p><div class="fix"><b>Mitigación:</b> rate‑limit por IP, o cerrar <code>/evaluate</code> tras login, o clave dedicada de bajo cupo.</div></div>
+    </div>
+    <div class="row">
+      <div class="t"><span class="pill p-warn">⚠ EFÍMERO</span>Persistencia</div>
+      <div><p>Se desplegó con <b>SQLite efímero</b>: cuentas, licencias y banco de casos se <b>borran</b> en cada reinicio/deploy.</p><div class="fix"><b>Producción real:</b> usar la BD <b>PostgreSQL</b> del <code>render.yaml</code> (variable <code>DATABASE_URL</code>).</div></div>
+    </div>
+    <div class="row">
+      <div class="t"><span class="pill p-warn">⚠ FREE</span>Suspensión</div>
+      <div><p>Los servicios <b>free</b> se duermen tras ~15 min inactivos → el primer visitante espera ~50 s (arranque en frío).</p><div class="fix"><b>Mitigación:</b> plan pago, o un ping keep‑alive periódico.</div></div>
+    </div>
+    <div class="row">
+      <div class="t"><span class="pill p-ok">✔ OK</span>CORS &amp; HTTPS</div>
+      <div><p>El frontend llama <code>/api/*</code> relativo → Render lo <b>proxya</b> al backend (mismo origen, sin CORS). TLS/HTTPS automático de Render.</p></div>
+    </div>
+    <div class="row">
+      <div class="t"><span class="pill p-ok">✔ OK</span>Rollback</div>
+      <div><p>Trazabilidad completa (commits + <code>docs/AUDITORIA_DEPLOY.md</code>).</p><div class="fix"><b>Plan:</b> suspender/eliminar los servicios en Render, o revertir el commit de despliegue. Sin efecto en las copias locales.</div></div>
+    </div>
+  </div>
+
+  <h2>Qué funciona hoy en producción</h2>
+  <div class="two">
+    <div class="lst"><h4 style="color:var(--ok)">✅ Operativo</h4>
+      <ul>
+        <li><b>Evaluar idea</b> — IA real (probado en vivo)</li>
+        <li><b>Auditar</b> proyectos generados</li>
+        <li><b>Modo profesor</b> (explicar código)</li>
+        <li><b>Free TV &amp; Radio</b> + notificaciones</li>
+        <li><b>Azure Reports</b> (modo ejemplo)</li>
+      </ul>
+    </div>
+    <div class="lst"><h4 style="color:var(--crit)">✖ Aún no en la nube</h4>
+      <ul>
+        <li><b>Generar</b> proyecto (necesita runner Node/Docker)</li>
+        <li><b>Login Google</b> (falta autorizar el origen)</li>
+        <li><b>Persistencia</b> real (falta Postgres)</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Recomendaciones para el lanzamiento "Waoo"</h2>
+  <div class="lst rec">
+    <ul>
+      <li><b>Autorizar el origen</b> del frontend en Google OAuth → desbloquea login + generar (cuando haya runner).</li>
+      <li><b>Runner de generación</b> en la nube (VM/contenedor con Docker+Node) → habilita el momento estrella.</li>
+      <li><b>Postgres</b> (ya en el <code>render.yaml</code>) → datos persistentes.</li>
+      <li><b>Proteger <code>/evaluate</code></b> (rate‑limit) → cuida la cuota de IA.</li>
+      <li><b>IA de pago</b> en el Cerebro → diseño profesional y menos iteraciones. El esqueleto ya está; solo cambia el cerebro.</li>
+    </ul>
+  </div>
+
+  <div class="foot">Generado por el agente · Deploy autónomo vía API de Render · Meta-Agente + Jamz Software</div>
+</div>
